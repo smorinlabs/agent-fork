@@ -768,11 +768,15 @@ cd '<worktree>' && borg1 --fork '<parent-uuid>' --session-id '<child-uuid>' [--c
   prompts once to trust the new worktree (`~/.borg1/trust.toml`).
 - **Turn-cutoff safety (`--cut-seq` and `--back-turns`):** When invoked from
   inside a live `borg1` turn (for example, after asking the agent to fork this
-  session), `agent-fork` reads the parent log lock-free and automatically pins
-  `--cut-seq <safe-tip>` to the last completed `TurnEnded` boundary so pasting
-  the command later excludes the invoking `"fork this session"` turn. Pass
-  `--back-turns N` on `agent-fork fork` to exclude `N` additional completed
-  turns (validated before any Git mutation).
+  session), `agent-fork` reads the parent log lock-free (bounded) and
+  automatically pins `--cut-seq <safe-tip>` to the last completed `TurnEnded`
+  boundary so pasting the command later excludes the invoking `"fork this
+  session"` turn. If a log exceeds the bounded scan cap, `agent-fork` omits
+  `--cut-seq` and emits an explicit notice that open-turn status could not be
+  verified. Pass `--back-turns N` on `agent-fork fork` to exclude `N`
+  additional completed turns; this is validated against the log before any Git
+  mutation and refuses before mutation if the log exceeds the scan cap or has
+  fewer than `N` completed turns.
 - **Ephemeral runs:** `borg1 exec --no-session-persistence` sets
   `BORG1_SESSION_ID` without writing a log file (`BORG1_SESSION_FILE` is
   scrubbed). `agent-fork session` reports `transcript.exists: false` and

@@ -293,7 +293,7 @@ def test_doctor_reports_borg1_cli_signals_and_recipe_flags(repo_scenario, tmp_pa
     assert selected.returncode == 0, selected.stdout + selected.stderr
     text = selected.stdout.decode()
     assert "ok borg1 CLI: 1.0.5 (no minimum)" in text
-    assert "borg1: 5 documented" in text
+    assert "borg1: 4 documented" in text
     assert "selected=borg1" in text
 
     # Unselected (no signal): borg1 CLI stays optional.

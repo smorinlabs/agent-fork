@@ -120,8 +120,9 @@ def test_borg1_idle_fork_pipeline_creates_verified_worktree_without_claude_linea
 
 @pytest.mark.matrix("T-BRG-14")
 def test_borg1_mid_turn_fork_pins_cut_seq_and_back_turns_validates_before_mutation(
-    repo_scenario, tmp_path
+    repo_scenario, tmp_path, monkeypatch
 ):
+    import agent_fork.agents as agents_mod
     from agent_fork.agents import AgentContext
     from agent_fork.errors import AgentPreflightError
     from agent_fork.pipeline import ForkRequest, fork
@@ -204,3 +205,21 @@ def test_borg1_mid_turn_fork_pins_cut_seq_and_back_turns_validates_before_mutati
             env=env,
         )
     assert not dest3.exists()
+
+    # Truncated log + --back-turns refuses BEFORE creating dest4 or branch.
+    header_len = len(log.read_bytes().splitlines()[0])
+    monkeypatch.setattr(agents_mod, "BORG1_LOG_BYTE_LIMIT", header_len + 32)
+    dest4 = tmp_path / "wt-trunc-bt"
+    with pytest.raises(AgentPreflightError, match="bounded scan cap"):
+        fork(
+            ForkRequest(
+                parent=world.parent_path,
+                destination=dest4,
+                name="trunc-bt",
+                branch="fork/trunc-bt",
+                agent=AgentContext("borg1", PARENT),
+                back_turns=1,
+            ),
+            env=env,
+        )
+    assert not dest4.exists()

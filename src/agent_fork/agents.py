@@ -194,7 +194,6 @@ class PreflightResult:
     context: AgentContext | None = None
     parent_session_name: str | None = None
     cut_seq: int | None = None
-    back_turns: int | None = None
 
 
 @dataclass(frozen=True)
@@ -233,7 +232,7 @@ CODEX_RECIPE_FLAGS = ("-C",)
 # command and `muse serve` (MSP) for the fork itself.
 MUSE_RECIPE_COMMANDS = ("resume", "serve")
 OPENCODE_RECIPE_FLAGS = ("--session",)
-BORG1_RECIPE_FLAGS = ("--fork", "--session-id", "-n", "--cut-seq", "--back-turns")
+BORG1_RECIPE_FLAGS = ("--fork", "--session-id", "-n", "--cut-seq")
 # Codex declares the recipe's flags on the `fork` subcommand, not the root, so
 # the two agents are probed with different argument tails. Diagnostics name the
 # tail that actually ran: for Codex, `codex --help` succeeds even when `fork`
@@ -685,11 +684,10 @@ def preflight_agent(
     resolved_context = context
     resolved_name: str | None = None
     resolved_cut_seq: int | None = None
-    resolved_back_turns: int | None = None
     if context.agent == "muse":
         _preflight_muse(context, env, version)
     elif context.agent == "borg1":
-        resolved_cut_seq, resolved_back_turns, borg1_notices = _preflight_borg1(
+        resolved_cut_seq, borg1_notices = _preflight_borg1(
             context, env, version, back_turns=back_turns
         )
         notices.extend(borg1_notices)
@@ -823,7 +821,6 @@ def preflight_agent(
         context=resolved_context,
         parent_session_name=resolved_name,
         cut_seq=resolved_cut_seq,
-        back_turns=resolved_back_turns,
     )
 
 
@@ -833,7 +830,7 @@ def _preflight_borg1(
     version: tuple[int, int, int],
     *,
     back_turns: int | None = None,
-) -> tuple[int | None, int | None, tuple[str, ...]]:
+) -> tuple[int | None, tuple[str, ...]]:
     """borg1 has no version floor (1.0.5 observed): check parent log and turns."""
     if not _is_canonical_uuid(context.parent_session_id):
         raise _diagnosis(
@@ -859,18 +856,22 @@ def _preflight_borg1(
         )
     if meta.truncated:
         if back_turns is not None:
-            return (
-                None,
-                back_turns,
-                (
-                    f"borg1 session log {log} exceeded the bounded scan cap; "
-                    f"--back-turns {back_turns} will be validated by borg1 on launch",
-                ),
+            raise _diagnosis(
+                f"borg1 session log {log} exceeded the bounded scan cap, so "
+                f"--back-turns {back_turns} cannot be validated before mutation"
             )
-        return None, None, ()
+        return (
+            None,
+            (
+                f"borg1 session log {log} exceeded the bounded scan cap; "
+                "open-turn status could not be verified, so the paste command "
+                "does not pin --cut-seq (pasting after an in-progress turn "
+                "finishes may include it)",
+            ),
+        )
     if back_turns is not None:
         if back_turns == 0:
-            return meta.safe_tip_seq, None, ()
+            return meta.safe_tip_seq, ()
         if back_turns > len(meta.completed_user_seqs):
             raise _diagnosis(
                 f"cannot go back {back_turns} turn(s): borg1 session "
@@ -878,10 +879,10 @@ def _preflight_borg1(
                 f"{len(meta.completed_user_seqs)} completed turn(s)"
             )
         cut_seq = max(0, meta.completed_user_seqs[-back_turns] - 1)
-        return cut_seq, None, ()
+        return cut_seq, ()
     if meta.turn_open:
-        return meta.safe_tip_seq, None, ()
-    return None, None, ()
+        return meta.safe_tip_seq, ()
+    return None, ()
 
 
 def _preflight_muse(
@@ -950,11 +951,8 @@ def _render_native_command(
     extra_args: tuple[str, ...],
     mode: Literal["fork", "resume"] = "fork",
     cut_seq: int | None = None,
-    back_turns: int | None = None,
 ) -> str:
     """Render the shared native-command grammar with one quoting boundary."""
-    if cut_seq is not None and back_turns is not None:
-        raise ValueError("cannot combine cut_seq and back_turns")
     executable = agent_fork_executable() if context.agent == "muse" else ()
     values = [str(directory), context.parent_session_id, *extra_args, *executable]
     if child_session_id is not None:
@@ -1041,8 +1039,6 @@ def _render_native_command(
         )
         if cut_seq is not None:
             command += f" --cut-seq {cut_seq}"
-        elif back_turns is not None:
-            command += f" --back-turns {back_turns}"
         if name is not None:
             command += f" -n {quote(name)}"
         command += suffix
@@ -1077,7 +1073,6 @@ def build_launch_command(
     extra_args: tuple[str, ...] = (),
     child_session_id: str | None = None,
     cut_seq: int | None = None,
-    back_turns: int | None = None,
 ) -> LaunchCommand:
     """Build the locked REQ-28 template without splitting configured arguments."""
     child = None
@@ -1094,7 +1089,6 @@ def build_launch_command(
         name=name,
         extra_args=extra_args,
         cut_seq=cut_seq,
-        back_turns=back_turns,
     )
     return LaunchCommand(command, child, extra_args)
 

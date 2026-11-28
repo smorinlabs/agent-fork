@@ -211,7 +211,6 @@ def fork(request: ForkRequest, *, env: Mapping[str, str]) -> ForkResult:
                 resolved_agent.parent_session_id if opencode else planned_child_id
             ),
             cut_seq=agent_check.cut_seq if agent_check is not None else None,
-            back_turns=agent_check.back_turns if agent_check is not None else None,
         )
         if resolved_agent is not None
         else LaunchCommand(f"cd {shlex.quote(str(launch_directory))}", None, ())

@@ -718,6 +718,19 @@ def inspect_session(
         if agent == "borg1" and transcript.path is not None and transcript.exists
         else None
     )
+    if borg1_meta is not None and borg1_meta.truncated:
+        notices.append(
+            f"borg1 session log {transcript.path} exceeded the bounded scan cap; "
+            "open-turn status could not be verified, so fork_command does not "
+            "pin --cut-seq (pasting after an in-progress turn finishes may "
+            "include it)"
+        )
+    elif agent == "borg1" and transcript.path is not None and transcript.exists:
+        notices.append(
+            f"borg1 session log {transcript.path} could not be parsed; "
+            "open-turn status could not be verified, so fork_command does not "
+            "pin --cut-seq"
+        )
     session_cut_seq = (
         borg1_meta.safe_tip_seq
         if borg1_meta is not None and not borg1_meta.truncated and borg1_meta.turn_open

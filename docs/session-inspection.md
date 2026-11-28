@@ -26,8 +26,10 @@ context is unavailable—the session evidence remains usable and `repository` is
 null. Inspection also reports `fork_command`: one detected Claude Code, Codex,
 Muse, OpenCode, or borg1 identity produces a shell-quoted native command using
 the resolved invocation directory. Claude and borg1 each receive a fresh,
-single-use child UUID (and borg1 automatically pins `--cut-seq <safe_tip>` when
-its log currently has an open turn). No identity,
+single-use child UUID; when the borg1 log is within the bounded scan cap and
+currently has an open turn, `fork_command` automatically pins
+`--cut-seq <safe_tip>` (when the log exceeds the scan cap or cannot be read,
+`fork_command` omits `--cut-seq` and emits an explicit notice). No identity,
 ambiguous identity, or terminal-unsafe identity/path data produces an explicit
 unavailable status and a null command. Inspection succeeds with `not_detected`
 in an ordinary terminal.

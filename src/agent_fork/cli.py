@@ -710,7 +710,6 @@ def _fork_cli(args, environment: dict[str, str]) -> int:
                     name=name,
                     extra_args=extra_args,
                     cut_seq=agent_check.cut_seq,
-                    back_turns=agent_check.back_turns,
                 )
             )
         else:

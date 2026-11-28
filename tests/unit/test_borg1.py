@@ -256,7 +256,10 @@ def test_borg1_preflight_refuses_missing_cli_bad_version_non_uuid_and_missing_lo
 
 
 @pytest.mark.matrix("T-BRG-05")
-def test_borg1_preflight_resolves_log_and_validates_back_turns(repo_scenario, tmp_path):
+def test_borg1_preflight_resolves_log_and_validates_back_turns(
+    repo_scenario, tmp_path, monkeypatch
+):
+    import agent_fork.agents as agents_mod
     from agent_fork.agents import AgentContext, preflight_agent
     from agent_fork.errors import AgentPreflightError
 
@@ -301,6 +304,21 @@ def test_borg1_preflight_resolves_log_and_validates_back_turns(repo_scenario, tm
     res_other = preflight_agent(AgentContext("borg1", CHILD), env_with_file)
     assert res_other.cut_seq is None
 
+    # Truncated log: --back-turns refuses before mutation; default emits an explicit
+    # notice disclosing that open-turn status could not be checked / --cut-seq unpinned.
+    header_len = len(custom_log.read_bytes().splitlines()[0])
+    monkeypatch.setattr(agents_mod, "BORG1_LOG_BYTE_LIMIT", header_len + 32)
+    with pytest.raises(AgentPreflightError) as truncated_err:
+        preflight_agent(AgentContext("borg1", PARENT), env_with_file, back_turns=1)
+    assert truncated_err.value.code == "session_not_found"
+    assert truncated_err.value.exit_code == 3
+    assert "bounded scan cap" in str(truncated_err.value)
+    assert "--back-turns 1" in str(truncated_err.value)
+
+    res_trunc = preflight_agent(AgentContext("borg1", PARENT), env_with_file)
+    assert res_trunc.cut_seq is None
+    assert any("bounded scan cap" in n and "--cut-seq" in n for n in res_trunc.notices)
+
 
 @pytest.mark.matrix("T-BRG-06")
 def test_borg1_help_drift_unverified_and_recipe_flags_coverage(repo_scenario, tmp_path):
@@ -327,16 +345,15 @@ def test_borg1_help_drift_unverified_and_recipe_flags_coverage(repo_scenario, tm
     unreadable = preflight_agent(AgentContext("borg1", PARENT), env, help_output="")
     assert any("unverified" in n for n in unreadable.notices)
 
-    # Every flag rendered across idle, cut-seq, and back-turns launch modes is
-    # declared in BORG1_RECIPE_FLAGS, and vice versa.
+    # Every flag rendered across idle and cut-seq launch modes is declared in
+    # BORG1_RECIPE_FLAGS, and vice versa.
     rendered: set[str] = set()
-    for cut_seq, back_turns in ((None, None), (3, None), (None, 1)):
+    for cut_seq in (None, 3):
         launch = build_launch_command(
             AgentContext("borg1", PARENT),
             worktree=Path("/tmp/wt"),
             name="demo",
             cut_seq=cut_seq,
-            back_turns=back_turns,
         )
         rendered.update(re.findall(r"(?<!\S)-{1,2}[A-Za-z][\w-]*", launch.command))
     assert rendered == set(recipe_flags("borg1")) == set(BORG1_RECIPE_FLAGS)
@@ -440,18 +457,6 @@ def test_borg1_native_commands_quote_pin_cutoff_and_refuse_unsafe_input():
         f"--session-id {CHILD} --cut-seq 6 -n clean-branch"
     )
 
-    backed = build_launch_command(
-        ctx,
-        worktree=Path("/tmp/wt"),
-        name="clean-branch",
-        child_session_id=CHILD,
-        back_turns=2,
-    )
-    assert backed.command == (
-        f"cd /tmp/wt && borg1 --fork {PARENT} "
-        f"--session-id {CHILD} --back-turns 2 -n clean-branch"
-    )
-
     sess_fork = build_session_fork_command(
         ctx, directory=Path("/tmp/wt"), child_session_id=CHILD, cut_seq=3
     )
@@ -478,8 +483,9 @@ def test_borg1_native_commands_quote_pin_cutoff_and_refuse_unsafe_input():
 
 @pytest.mark.matrix("T-BRG-09")
 def test_borg1_session_inspection_reports_lineage_route_and_cutoff(
-    repo_scenario, tmp_path
+    repo_scenario, tmp_path, monkeypatch
 ):
+    import agent_fork.agents as agents_mod
     from agent_fork.session import inspect_session
 
     world = repo_scenario()
@@ -543,6 +549,17 @@ def test_borg1_session_inspection_reports_lineage_route_and_cutoff(
         inspected.resume_command.command
         == f"cd {world.parent_path} && borg1 --resume {CHILD}"
     )
+
+    # Truncated log omits --cut-seq and discloses that via notices.
+    header_len = len(child_log.read_bytes().splitlines()[0])
+    monkeypatch.setattr(agents_mod, "BORG1_LOG_BYTE_LIMIT", header_len + 32)
+    truncated = inspect_session(
+        env, cwd=world.parent_path, child_session_id=GRANDPARENT
+    )
+    assert truncated.fork_command.command == (
+        f"cd {world.parent_path} && borg1 --fork {CHILD} --session-id {GRANDPARENT}"
+    )
+    assert any("bounded scan cap" in n and "--cut-seq" in n for n in truncated.notices)
 
 
 @pytest.mark.matrix("T-BRG-10")
