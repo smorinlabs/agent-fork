@@ -27,14 +27,15 @@ from agent_fork.git import PRODUCT_GIT_MIN
 from agent_fork.text import BIDI_CONTROLS, escape_terminal_text
 from agent_fork.xdg import xdg_path
 
-AgentName = Literal["claude", "codex", "muse", "opencode"]
+AgentName = Literal["claude", "codex", "muse", "opencode", "borg1"]
 # Every supported agent, in the fixed order diagnostics and choices use.
-AGENT_NAMES: tuple[AgentName, ...] = ("claude", "codex", "muse", "opencode")
+AGENT_NAMES: tuple[AgentName, ...] = ("claude", "codex", "muse", "opencode", "borg1")
 _AGENT_LABELS: dict[str, str] = {
     "claude": "Claude",
     "codex": "Codex",
     "muse": "Muse",
     "opencode": "OpenCode",
+    "borg1": "borg1",
 }
 # The environment variable that carries each agent's session ID.
 _SESSION_ID_VARIABLES: dict[str, str] = {
@@ -42,6 +43,7 @@ _SESSION_ID_VARIABLES: dict[str, str] = {
     "codex": "CODEX_THREAD_ID",
     "muse": "MUSE_SESSION_ID",
     "opencode": "OPENCODE_SESSION_ID",
+    "borg1": "BORG1_SESSION_ID",
 }
 AgentSignalStatus = Literal["absent", "incomplete", "detected", "ambiguous"]
 AgentSignalName = Literal[
@@ -50,6 +52,7 @@ AgentSignalName = Literal[
     "CODEX_THREAD_ID",
     "MUSE_SESSION_ID",
     "OPENCODE_SESSION_ID",
+    "BORG1_SESSION_ID",
 ]
 # OpenCode session IDs are `ses_` plus letters and digits; kept separate so
 # SAFE_SESSION_ID (session.py), which guards the Claude transcript path, stays
@@ -90,6 +93,7 @@ class AgentSignalAssessment:
                     ("codex", ("CODEX_THREAD_ID",)),
                     ("muse", ("MUSE_SESSION_ID",)),
                     ("opencode", ("OPENCODE_SESSION_ID",)),
+                    ("borg1", ("BORG1_SESSION_ID",)),
                 )
                 if any(signal in self.present for signal in signals)
             ]
@@ -120,6 +124,7 @@ def assess_agent_signals(env: Mapping[str, str]) -> AgentSignalAssessment:
     codex_id = env.get("CODEX_THREAD_ID")
     muse_id = env.get("MUSE_SESSION_ID")
     opencode_id = env.get("OPENCODE_SESSION_ID")
+    borg1_id = env.get("BORG1_SESSION_ID")
 
     present_values: list[AgentSignalName] = []
     if claude_marker:
@@ -132,6 +137,8 @@ def assess_agent_signals(env: Mapping[str, str]) -> AgentSignalAssessment:
         present_values.append("MUSE_SESSION_ID")
     if opencode_id:
         present_values.append("OPENCODE_SESSION_ID")
+    if borg1_id:
+        present_values.append("BORG1_SESSION_ID")
 
     missing_values: list[AgentSignalName] = []
     if claude_marker != claude_session:
@@ -141,7 +148,7 @@ def assess_agent_signals(env: Mapping[str, str]) -> AgentSignalAssessment:
 
     # One entry per agent with any signal present; Claude counts when either
     # half of its pair is present, so a partial Claude signal still collides.
-    # OpenCode follows the Codex rule: its session ID alone detects it.
+    # OpenCode and borg1 follow the Codex rule: their session ID alone detects.
     candidates: list[AgentContext | None] = []
     if claude_marker or claude_session:
         candidates.append(
@@ -155,6 +162,8 @@ def assess_agent_signals(env: Mapping[str, str]) -> AgentSignalAssessment:
         candidates.append(AgentContext("muse", muse_id))
     if opencode_id:
         candidates.append(AgentContext("opencode", opencode_id))
+    if borg1_id:
+        candidates.append(AgentContext("borg1", borg1_id))
 
     status: AgentSignalStatus
     context: AgentContext | None = None
@@ -184,6 +193,7 @@ class PreflightResult:
     verify: bool = True
     context: AgentContext | None = None
     parent_session_name: str | None = None
+    cut_seq: int | None = None
 
 
 @dataclass(frozen=True)
@@ -222,6 +232,7 @@ CODEX_RECIPE_FLAGS = ("-C",)
 # command and `muse serve` (MSP) for the fork itself.
 MUSE_RECIPE_COMMANDS = ("resume", "serve")
 OPENCODE_RECIPE_FLAGS = ("--session",)
+BORG1_RECIPE_FLAGS = ("--fork", "--session-id", "-n", "--cut-seq")
 # Codex declares the recipe's flags on the `fork` subcommand, not the root, so
 # the two agents are probed with different argument tails. Diagnostics name the
 # tail that actually ran: for Codex, `codex --help` succeeds even when `fork`
@@ -231,6 +242,7 @@ _HELP_ARGS: dict[str, tuple[str, ...]] = {
     "codex": ("fork", "--help"),
     "muse": ("--help",),
     "opencode": ("--help",),
+    "borg1": ("--help",),
 }
 _VERSION = re.compile(r"(?<![\d.])(\d+)\.(\d+)(?:\.(\d+))?")
 
@@ -263,6 +275,8 @@ def recipe_flags(agent: AgentName) -> tuple[str, ...]:
         return MUSE_RECIPE_COMMANDS
     if agent == "opencode":
         return OPENCODE_RECIPE_FLAGS
+    if agent == "borg1":
+        return BORG1_RECIPE_FLAGS
     raise ValueError(f"unsupported agent: {agent}")
 
 
@@ -410,6 +424,165 @@ def muse_forked_from(log: Path) -> str | None:
     return source if isinstance(source, str) and _is_canonical_uuid(source) else None
 
 
+# Bounded lock-free read limits for borg1's append-only NDJSON session logs.
+BORG1_LOG_BYTE_LIMIT = 16_777_216
+BORG1_LOG_RECORD_LIMIT = 100_000
+
+
+@dataclass(frozen=True)
+class Borg1LogMetadata:
+    """Metadata and turn-boundary summary read lock-free from a borg1 log."""
+
+    session_id: str | None
+    parent_session_id: str | None
+    name: str | None
+    total_entries: int
+    turn_open: bool
+    safe_tip_seq: int
+    completed_user_seqs: tuple[int, ...]
+    truncated: bool = False
+
+
+def _borg1_sessions_dir(env: Mapping[str, str]) -> Path:
+    home = env.get("HOME")
+    base = Path(home).expanduser() if home else Path("~").expanduser()
+    return base.resolve() / ".borg1" / "sessions"
+
+
+def borg1_session_log(session_id: str, env: Mapping[str, str]) -> Path | None:
+    """Return the deterministic borg1 session log path for a canonical UUID.
+
+    Honors `BORG1_SESSION_FILE` when non-empty and `BORG1_SESSION_ID` matches
+    `session_id` (supporting `--sessions-dir` / `--home` overrides without
+    misdirecting an explicit `--parent-session` for a different session).
+    """
+    if not _is_canonical_uuid(session_id):
+        return None
+    session_file = env.get("BORG1_SESSION_FILE")
+    if session_file and env.get("BORG1_SESSION_ID") == session_id:
+        return Path(session_file).expanduser().resolve()
+    return _borg1_sessions_dir(env) / f"{session_id}.jsonl"
+
+
+def read_borg1_log(path: Path) -> Borg1LogMetadata | None:
+    """Lock-free, bounded parse of a borg1 JSONL session log.
+
+    Returns `None` when the file is missing, unreadable, or lacks a valid
+    `header` line. A torn trailing JSON line at EOF is ignored, matching
+    `borg1-log/src/replay.rs`. When the file exceeds the byte or record cap,
+    returns `truncated=True` so callers never compute a stale `cut_seq`.
+    """
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(BORG1_LOG_BYTE_LIMIT + 1)
+    except OSError:
+        return None
+    truncated = len(raw) > BORG1_LOG_BYTE_LIMIT
+    if truncated:
+        raw = raw[:BORG1_LOG_BYTE_LIMIT]
+    lines = raw.splitlines()
+    if not lines:
+        return None
+    try:
+        header = json.loads(lines[0])
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    if not isinstance(header, dict) or header.get("type") != "header":
+        return None
+
+    raw_session_id = header.get("session_id")
+    session_id = (
+        raw_session_id if isinstance(raw_session_id, str) and raw_session_id else None
+    )
+    raw_parent = header.get("parent_session_id")
+    parent_session_id = (
+        raw_parent
+        if isinstance(raw_parent, str) and _is_canonical_uuid(raw_parent)
+        else None
+    )
+
+    name: str | None = None
+    total_entries = 0
+    turn_open = False
+    open_calls: set[str] = set()
+    last_turn_ended_seq = 0
+    user_seqs: list[int] = []
+    entry_lines = lines[1:]
+    if len(entry_lines) > BORG1_LOG_RECORD_LIMIT:
+        truncated = True
+        entry_lines = entry_lines[:BORG1_LOG_RECORD_LIMIT]
+    last_index = len(entry_lines) - 1
+    for index, raw_line in enumerate(entry_lines):
+        if not raw_line.strip():
+            continue
+        try:
+            entry = json.loads(raw_line)
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            # Ignore a torn final line or byte-cap fragment; fail mid-file.
+            if index == last_index or truncated:
+                break
+            return None
+        if not isinstance(entry, dict):
+            if index == last_index or truncated:
+                break
+            return None
+        seq = entry.get("seq")
+        if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
+            if index == last_index or truncated:
+                break
+            return None
+        total_entries += 1
+        rtype = entry.get("type")
+        if rtype == "user_message":
+            turn_open = True
+            user_seqs.append(seq)
+        elif rtype == "assistant_message":
+            blocks = entry.get("blocks")
+            if isinstance(blocks, list):
+                for block in blocks:
+                    if isinstance(block, dict) and block.get("type") == "tool_use":
+                        call_id = block.get("id")
+                        if isinstance(call_id, str) and call_id:
+                            open_calls.add(call_id)
+        elif rtype == "tool_dispatched":
+            call_id = entry.get("call_id")
+            if isinstance(call_id, str) and call_id:
+                open_calls.add(call_id)
+        elif rtype in {
+            "tool_completed",
+            "tool_failed",
+            "tool_skipped",
+            "tool_outcome_unknown",
+        }:
+            call_id = entry.get("call_id")
+            if isinstance(call_id, str):
+                open_calls.discard(call_id)
+        elif rtype == "turn_ended":
+            turn_open = False
+            open_calls.clear()
+            last_turn_ended_seq = seq
+        elif rtype == "session_renamed":
+            raw_name = entry.get("name")
+            if isinstance(raw_name, str) and raw_name.strip():
+                name = raw_name.strip()
+            else:
+                name = None
+
+    effective_open = turn_open or bool(open_calls)
+    safe_tip_seq = last_turn_ended_seq if effective_open else total_entries
+    completed_user_seqs = tuple(seq for seq in user_seqs if seq <= safe_tip_seq)
+    return Borg1LogMetadata(
+        session_id=session_id,
+        parent_session_id=parent_session_id,
+        name=name,
+        total_entries=total_entries,
+        turn_open=effective_open,
+        safe_tip_seq=safe_tip_seq,
+        completed_user_seqs=completed_user_seqs,
+        truncated=truncated,
+    )
+
+
 def agent_fork_executable() -> tuple[str, ...]:
     """The argv that runs this `agent-fork`, for Muse's paste command.
 
@@ -441,6 +614,7 @@ def preflight_agent(
     help_output: str | None = None,
     codex_session_name_resolution: bool = True,
     start_service: bool = True,
+    back_turns: int | None = None,
 ) -> PreflightResult:
     """Refuse unsupported native forks before any repository mutation.
 
@@ -509,8 +683,14 @@ def preflight_agent(
         )
     resolved_context = context
     resolved_name: str | None = None
+    resolved_cut_seq: int | None = None
     if context.agent == "muse":
         _preflight_muse(context, env, version)
+    elif context.agent == "borg1":
+        resolved_cut_seq, borg1_notices = _preflight_borg1(
+            context, env, version, back_turns=back_turns
+        )
+        notices.extend(borg1_notices)
     elif context.agent == "opencode":
         # No version floor: 2.2.7 is the version observed, not a minimum.
         # `opencode --session <unknown>` silently creates a session, so the
@@ -640,7 +820,69 @@ def preflight_agent(
         tuple(notices),
         context=resolved_context,
         parent_session_name=resolved_name,
+        cut_seq=resolved_cut_seq,
     )
+
+
+def _preflight_borg1(
+    context: AgentContext,
+    env: Mapping[str, str],
+    version: tuple[int, int, int],
+    *,
+    back_turns: int | None = None,
+) -> tuple[int | None, tuple[str, ...]]:
+    """borg1 has no version floor (1.0.5 observed): check parent log and turns."""
+    if not _is_canonical_uuid(context.parent_session_id):
+        raise _diagnosis(
+            f"borg1 parent {context.parent_session_id!r} is not a session UUID; "
+            "pass the UUID from BORG1_SESSION_ID"
+        )
+    log = borg1_session_log(context.parent_session_id, env)
+    if log is None or not log.is_file():
+        location = (
+            str(log)
+            if log is not None
+            else str(_borg1_sessions_dir(env) / f"{context.parent_session_id}.jsonl")
+        )
+        raise _diagnosis(
+            f"detected borg1 {_render(version)}, but parent session log "
+            f"{context.parent_session_id} was not found at {location}"
+        )
+    meta = read_borg1_log(log)
+    if meta is None:
+        raise _diagnosis(
+            f"detected borg1 {_render(version)}, but parent session log "
+            f"{log} could not be parsed"
+        )
+    if meta.truncated:
+        if back_turns is not None:
+            raise _diagnosis(
+                f"borg1 session log {log} exceeded the bounded scan cap, so "
+                f"--back-turns {back_turns} cannot be validated before mutation"
+            )
+        return (
+            None,
+            (
+                f"borg1 session log {log} exceeded the bounded scan cap; "
+                "open-turn status could not be verified, so the paste command "
+                "does not pin --cut-seq (pasting after an in-progress turn "
+                "finishes may include it)",
+            ),
+        )
+    if back_turns is not None:
+        if back_turns == 0:
+            return meta.safe_tip_seq, ()
+        if back_turns > len(meta.completed_user_seqs):
+            raise _diagnosis(
+                f"cannot go back {back_turns} turn(s): borg1 session "
+                f"{context.parent_session_id} only has "
+                f"{len(meta.completed_user_seqs)} completed turn(s)"
+            )
+        cut_seq = max(0, meta.completed_user_seqs[-back_turns] - 1)
+        return cut_seq, ()
+    if meta.turn_open:
+        return meta.safe_tip_seq, ()
+    return None, ()
 
 
 def _preflight_muse(
@@ -708,6 +950,7 @@ def _render_native_command(
     name: str | None,
     extra_args: tuple[str, ...],
     mode: Literal["fork", "resume"] = "fork",
+    cut_seq: int | None = None,
 ) -> str:
     """Render the shared native-command grammar with one quoting boundary."""
     executable = agent_fork_executable() if context.agent == "muse" else ()
@@ -749,7 +992,7 @@ def _render_native_command(
             f'"$({launcher} muse-fork {quote(context.parent_session_id)})"'
             f"{suffix}"
         )
-    if context.agent not in ("claude", "codex", "opencode"):
+    if context.agent not in ("claude", "codex", "opencode", "borg1"):
         raise ValueError(f"unsupported agent: {context.agent}")
     if mode == "resume":
         if child_session_id is not None:
@@ -760,6 +1003,11 @@ def _render_native_command(
                 f"--resume {quote(context.parent_session_id)}{suffix}"
             )
             return command.rstrip()
+        if context.agent == "borg1":
+            return (
+                f"cd {quote(str(directory))} && borg1 "
+                f"--resume {quote(context.parent_session_id)}{suffix}"
+            )
         if context.agent == "opencode":
             return (
                 f"cd {quote(str(directory))} && opencode "
@@ -779,6 +1027,20 @@ def _render_native_command(
         )
         if name is not None:
             command += f"-n {quote(name)}"
+        command += suffix
+        return command.rstrip()
+    if context.agent == "borg1":
+        if child_session_id is None:
+            raise ValueError("borg1 native command requires a child session ID")
+        command = (
+            f"cd {quote(str(directory))} && borg1 --fork "
+            f"{quote(context.parent_session_id)} "
+            f"--session-id {quote(child_session_id)}"
+        )
+        if cut_seq is not None:
+            command += f" --cut-seq {cut_seq}"
+        if name is not None:
+            command += f" -n {quote(name)}"
         command += suffix
         return command.rstrip()
     if context.agent == "opencode":
@@ -810,10 +1072,11 @@ def build_launch_command(
     name: str,
     extra_args: tuple[str, ...] = (),
     child_session_id: str | None = None,
+    cut_seq: int | None = None,
 ) -> LaunchCommand:
     """Build the locked REQ-28 template without splitting configured arguments."""
     child = None
-    if context.agent == "claude":
+    if context.agent in {"claude", "borg1"}:
         child = child_session_id or str(uuid.uuid4())
     elif context.agent == "opencode":
         if child_session_id is None:
@@ -825,6 +1088,7 @@ def build_launch_command(
         child_session_id=child,
         name=name,
         extra_args=extra_args,
+        cut_seq=cut_seq,
     )
     return LaunchCommand(command, child, extra_args)
 
@@ -852,10 +1116,11 @@ def build_session_fork_command(
     *,
     directory: Path,
     child_session_id: str | None = None,
+    cut_seq: int | None = None,
 ) -> LaunchCommand:
     """Construct the read-only D21 command without preflight or configuration."""
     child = None
-    if context.agent == "claude":
+    if context.agent in {"claude", "borg1"}:
         child = child_session_id or str(uuid.uuid4())
     command = _render_native_command(
         context,
@@ -863,6 +1128,7 @@ def build_session_fork_command(
         child_session_id=child,
         name=None,
         extra_args=(),
+        cut_seq=cut_seq,
     )
     return LaunchCommand(command, child, ())
 
@@ -894,7 +1160,7 @@ def detect_agent(
         if agent is None:
             raise AgentDetectionError(
                 f"unknown agent {explicit_agent!r}; choose --agent claude, codex, "
-                "muse, or opencode"
+                "muse, opencode, or borg1"
             )
         parent = explicit_parent_session
         if parent is None:

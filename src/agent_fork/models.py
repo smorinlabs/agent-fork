@@ -26,6 +26,7 @@ class ConfigValues:
     muse_extra_args: tuple[str, ...] | None = None
     codex_session_name_resolution: bool | None = None
     opencode_extra_args: tuple[str, ...] | None = None
+    borg1_extra_args: tuple[str, ...] | None = None
     setup_hook_policy: str | None = None
     setup_hook_timeout: int | None = None
 
@@ -50,10 +51,11 @@ class ResolvedConfig:
     codex_session_name_resolution: bool
     setup_hook_policy: str
     setup_hook_timeout: int
-    # Defaulted so constructions that predate Muse (P08) and OpenCode (P09)
-    # stay valid.
+    # Defaulted so constructions that predate Muse (P08), OpenCode (P09), and
+    # borg1 (P11) stay valid.
     muse_extra_args: tuple[str, ...] = ()
     opencode_extra_args: tuple[str, ...] = ()
+    borg1_extra_args: tuple[str, ...] = ()
 
     @property
     def mode(self) -> str:

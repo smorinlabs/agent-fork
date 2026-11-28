@@ -26,6 +26,7 @@ def _vocabulary() -> dict[str, tuple[str, ...]]:
         "codex",
         "muse",
         "opencode",
+        "borg1",
     )
     return {
         "commands": tuple(sorted(commands)),

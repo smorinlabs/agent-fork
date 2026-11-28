@@ -18,6 +18,7 @@ from agent_fork.agents import (
     preflight_agent,
     preflight_git,
 )
+from agent_fork.config import ConfigError
 from agent_fork.content import (
     SkipRecord,
     capture_state,
@@ -81,6 +82,7 @@ class ForkRequest:
     setup_hook_policy: str = DEFAULT_SETUP_HOOK_POLICY
     setup_hook_timeout: int = DEFAULT_SETUP_HOOK_TIMEOUT
     progress: Callable[[str], None] | None = None
+    back_turns: int | None = None
 
 
 @dataclass(frozen=True)
@@ -141,6 +143,11 @@ def _recheck_skips(parent: Path, skipped: tuple[object, ...]) -> None:
 
 def fork(request: ForkRequest, *, env: Mapping[str, str]) -> ForkResult:
     """Execute the locked preflight-through-registry fork sequence."""
+    if request.back_turns is not None:
+        if request.back_turns < 0:
+            raise ConfigError("--back-turns must be a non-negative integer")
+        if request.agent is None or request.agent.agent != "borg1":
+            raise ConfigError("--back-turns is only supported for borg1 sessions")
     agent_check = (
         preflight_agent(
             request.agent,
@@ -148,6 +155,7 @@ def fork(request: ForkRequest, *, env: Mapping[str, str]) -> ForkResult:
             executable=request.agent_executable,
             version_output=request.agent_version_output,
             codex_session_name_resolution=request.codex_session_name_resolution,
+            back_turns=request.back_turns,
         )
         if request.agent is not None
         else None
@@ -185,7 +193,7 @@ def fork(request: ForkRequest, *, env: Mapping[str, str]) -> ForkResult:
         )
     planned_child_id = (
         request.child_session_id or str(uuid.uuid4())
-        if resolved_agent is not None and resolved_agent.agent == "claude"
+        if resolved_agent is not None and resolved_agent.agent in {"claude", "borg1"}
         else None
     )
     launch_directory = request.destination.resolve()
@@ -202,6 +210,7 @@ def fork(request: ForkRequest, *, env: Mapping[str, str]) -> ForkResult:
             child_session_id=(
                 resolved_agent.parent_session_id if opencode else planned_child_id
             ),
+            cut_seq=agent_check.cut_seq if agent_check is not None else None,
         )
         if resolved_agent is not None
         else LaunchCommand(f"cd {shlex.quote(str(launch_directory))}", None, ())
