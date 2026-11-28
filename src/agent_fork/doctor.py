@@ -247,6 +247,13 @@ def run_doctor(
         env,
         bounded=True,
     )
+    borg1 = _version_check(
+        "borg1 CLI",
+        shutil.which("borg1", path=env.get("PATH")),
+        None,
+        env,
+        bounded=True,
+    )
     hook_policy: str | None = None
     hook_timeout = 0
     try:
@@ -305,12 +312,13 @@ def run_doctor(
     # selected, so every agent's row keeps its real result.
     if selected_mode == "git-only" or assessment.status == "absent":
         claude, codex = optional(claude), optional(codex)
-        muse, opencode = optional(muse), optional(opencode)
+        muse, opencode, borg1 = optional(muse), optional(opencode), optional(borg1)
     elif assessment.status != "ambiguous":
         claude = claude if selected == "claude" else optional(claude)
         codex = codex if selected == "codex" else optional(codex)
         muse = muse if selected == "muse" else optional(muse)
         opencode = opencode if selected == "opencode" else optional(opencode)
+        borg1 = borg1 if selected == "borg1" else optional(borg1)
     else:
         # Under ambiguity no agent is selected; an agent with no signal at all
         # is not one of the candidates, so its CLI is not required.
@@ -318,6 +326,8 @@ def run_doctor(
             muse = optional(muse)
         if "OPENCODE_SESSION_ID" not in assessment.present:
             opencode = optional(opencode)
+        if "BORG1_SESSION_ID" not in assessment.present:
+            borg1 = optional(borg1)
     state = Path(
         env.get(
             "XDG_STATE_HOME",
@@ -347,6 +357,7 @@ def run_doctor(
         codex,
         muse,
         opencode,
+        borg1,
         recipes,
         signals,
         config,

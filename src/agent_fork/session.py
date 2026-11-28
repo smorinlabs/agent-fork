@@ -20,11 +20,13 @@ from agent_fork.agents import (
     UnsafeCommandInputError,
     _terminal_safe,
     assess_agent_signals,
+    borg1_session_log,
     build_session_fork_command,
     build_session_resume_command,
     codex_rollout_path,
     muse_forked_from,
     muse_session_log,
+    read_borg1_log,
 )
 from agent_fork.errors import PreconditionError, SessionValidationError
 from agent_fork.lineage import find_lineage
@@ -260,12 +262,14 @@ def _route_tools(env: Mapping[str, str]) -> list[str]:
         tools.append("muse")
     if env.get("OPENCODE") == "1" or env.get("OPENCODE_SESSION_ID"):
         tools.append("opencode")
+    if env.get("BORG1_SESSION_ID"):
+        tools.append("borg1")
     return tools
 
 
 def _foreign_session_signals(env: Mapping[str, str]) -> bool:
-    """Muse or OpenCode signals: the session may be nested in another tool's."""
-    return any(tool in {"muse", "opencode"} for tool in _route_tools(env))
+    """Muse, OpenCode, or borg1 signals: the session may be nested in another tool's."""
+    return any(tool in {"muse", "opencode", "borg1"} for tool in _route_tools(env))
 
 
 def _muse_session_name(env: Mapping[str, str], session_id: str) -> str | None:
@@ -313,6 +317,7 @@ def _message_route(
     messaging: SessionMessaging,
     codex_name: str | None = None,
     muse_name: str | None | object = _NOT_LOOKED_UP,
+    borg1_name: str | None = None,
 ) -> SessionMessageRoute:
     tools = _route_tools(env)
     if not tools:
@@ -338,6 +343,15 @@ def _message_route(
             return SessionMessageRoute("opencode", "unsafe_input")
         return SessionMessageRoute(
             "opencode", "address_only", session_id, None, "opencode-session"
+        )
+    if tool == "borg1":
+        session_id = env["BORG1_SESSION_ID"]
+        if SAFE_SESSION_ID.fullmatch(session_id) is None or not _terminal_safe(
+            session_id
+        ):
+            return SessionMessageRoute("borg1", "unsafe_input")
+        return SessionMessageRoute(
+            "borg1", "address_only", session_id, borg1_name, "borg1-session"
         )
     session_id = env["CODEX_THREAD_ID"] if tool == "codex" else env["MUSE_SESSION_ID"]
     if SAFE_SESSION_ID.fullmatch(session_id) is None or not _terminal_safe(session_id):
@@ -483,6 +497,9 @@ def _session_transcript(
     if agent == "muse":
         log = muse_session_log(session_id, env)
         return SessionTranscript(log, log is not None)
+    if agent == "borg1":
+        log = borg1_session_log(session_id, env)
+        return SessionTranscript(log, log is not None and log.is_file())
     if agent != "codex":
         raise ValueError(f"unsupported agent: {agent}")
     rollout = codex_rollout_path(AgentContext("codex", session_id), env)
@@ -695,11 +712,23 @@ def inspect_session(
     assert context is not None
     agent = context.agent
     current_id = context.parent_session_id
+    transcript = _session_transcript(agent, current_id, env, directory)
+    borg1_meta = (
+        read_borg1_log(transcript.path)
+        if agent == "borg1" and transcript.path is not None and transcript.exists
+        else None
+    )
+    session_cut_seq = (
+        borg1_meta.safe_tip_seq
+        if borg1_meta is not None and not borg1_meta.truncated and borg1_meta.turn_open
+        else None
+    )
     try:
         built = build_session_fork_command(
             AgentContext(agent, current_id),
             directory=directory,
             child_session_id=child_session_id,
+            cut_seq=session_cut_seq,
         )
         fork_command = SessionForkCommand(
             "available", built.command, built.child_session_id
@@ -715,7 +744,6 @@ def inspect_session(
     except UnsafeCommandInputError:
         resume_command = SessionResumeCommand("unsafe_input", None)
 
-    transcript = _session_transcript(agent, current_id, env, directory)
     messaging = (
         _session_messaging(env, current_id)
         if agent == "claude" and not _foreign_session_signals(env)
@@ -746,6 +774,7 @@ def inspect_session(
                 messaging,
                 current_session.name if agent == "codex" else None,
                 current_session.name if agent == "muse" else _NOT_LOOKED_UP,
+                current_session.name if agent == "borg1" else None,
             ),
             agent_signal=assessment,
             parent_inference=parent_inference,
@@ -844,6 +873,53 @@ def inspect_session(
 
     if agent == "opencode":
         return _opencode_inspection(current_id, env, notices, _inspection)
+
+    if agent == "borg1":
+        if borg1_meta is None:
+            current = SessionEvidence(
+                current_id, "BORG1_SESSION_ID", name_status="unavailable"
+            )
+            return _inspection("borg1", current, None, "unavailable")
+        name = borg1_meta.name
+        name_status = (
+            "resolved"
+            if name is not None
+            else "unavailable"
+            if borg1_meta.truncated
+            else "not_found"
+        )
+        current = SessionEvidence(
+            current_id,
+            "BORG1_SESSION_ID",
+            name,
+            name_status,
+            "borg1-session-log" if name is not None else None,
+        )
+        if borg1_meta.parent_session_id is None:
+            return _inspection("borg1", current, None, "not_found")
+        parent_id = borg1_meta.parent_session_id
+        parent_name: str | None = None
+        parent_name_status = "not_found"
+        if transcript.path is not None:
+            sibling = transcript.path.parent / f"{parent_id}.jsonl"
+            if sibling.is_file():
+                parent_meta = read_borg1_log(sibling)
+                if parent_meta is None:
+                    parent_name_status = "unavailable"
+                elif parent_meta.name is not None:
+                    parent_name = parent_meta.name
+                    parent_name_status = "resolved"
+                elif parent_meta.truncated:
+                    parent_name_status = "unavailable"
+        parent = SessionEvidence(
+            parent_id,
+            "borg1-session-log",
+            parent_name,
+            parent_name_status,
+            "borg1-session-log" if parent_name is not None else None,
+            id_status="resolved",
+        )
+        return _inspection("borg1", current, parent, "resolved")
 
     if agent == "muse":
         name = _muse_session_name(env, current_id)

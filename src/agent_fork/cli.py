@@ -125,16 +125,26 @@ def _parser() -> argparse.ArgumentParser:
     )
     fork.add_argument(
         "--agent",
-        metavar="{claude,codex,muse,opencode}",
-        help="Host agent (claude, codex, muse, or opencode); detected when omitted",
+        metavar="{claude,codex,muse,opencode,borg1}",
+        help=(
+            "Host agent (claude, codex, muse, opencode, or borg1); "
+            "detected when omitted"
+        ),
     )
     fork.add_argument(
         "--parent-session",
         metavar="ID_OR_NAME",
         help=(
-            "Parent session/thread ID (Claude or Codex UUID, OpenCode ses_ ID) "
-            "or renamed Codex session name; detected when omitted"
+            "Parent session/thread ID (Claude, Codex, Muse, or borg1 UUID, "
+            "OpenCode ses_ ID) or renamed Codex session name; detected when omitted"
         ),
+    )
+    fork.add_argument(
+        "--back-turns",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Exclude the last N completed turns from the forked session (borg1 only)",
     )
     agent_mode = fork.add_mutually_exclusive_group()
     agent_mode.add_argument(
@@ -259,9 +269,9 @@ def _parser() -> argparse.ArgumentParser:
             "messaging.name is the name other Claude Code sessions can message this "
             "one by; it exists only while the session runs and can change.\n"
             "message_route says how to message this session from Claude Code, "
-            "Codex, Muse, or OpenCode: an exact message_route.command (message as "
-            "its final argument or on stdin, per message_route.message_via), or an "
-            "address only."
+            "Codex, Muse, OpenCode, or borg1: an exact message_route.command "
+            "(message as its final argument or on stdin, per "
+            "message_route.message_via), or an address only."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -271,7 +281,7 @@ def _parser() -> argparse.ArgumentParser:
         "validate", allow_abbrev=False, help="Assert detected session facts"
     )
     session_validate.add_argument(
-        "--agent", choices=("claude", "codex", "muse", "opencode")
+        "--agent", choices=("claude", "codex", "muse", "opencode", "borg1")
     )
     session_validate.add_argument("--session-id", metavar="ID")
     session_validate.add_argument("--parent-session-id", metavar="ID")
@@ -668,10 +678,15 @@ def _fork_cli(args, environment: dict[str, str]) -> int:
             "codex": config.codex_extra_args,
             "muse": config.muse_extra_args,
             "opencode": config.opencode_extra_args,
+            "borg1": config.borg1_extra_args,
         }[context.agent]
         if context is not None
         else ()
     )
+    if args.back_turns is not None and (context is None or context.agent != "borg1"):
+        from agent_fork.config import ConfigError
+
+        raise ConfigError("--back-turns is only supported for borg1 sessions")
     output_kind = args.output
 
     if args.dry_run:
@@ -681,6 +696,7 @@ def _fork_cli(args, environment: dict[str, str]) -> int:
                 environment,
                 codex_session_name_resolution=config.codex_session_name_resolution,
                 start_service=False,
+                back_turns=args.back_turns,
             )
             context = agent_check.context or context
             launch = (
@@ -689,7 +705,12 @@ def _fork_cli(args, environment: dict[str, str]) -> int:
                 )
                 if context.agent == "opencode"
                 else build_launch_command(
-                    context, worktree=destination, name=name, extra_args=extra_args
+                    context,
+                    worktree=destination,
+                    name=name,
+                    extra_args=extra_args,
+                    cut_seq=agent_check.cut_seq,
+                    back_turns=agent_check.back_turns,
                 )
             )
         else:
@@ -772,6 +793,7 @@ def _fork_cli(args, environment: dict[str, str]) -> int:
             # Suppressed in machine mode: stderr is reserved there for exactly
             # one JSON error object, which plain progress text would break.
             progress=None if output_kind == "json" else announce,
+            back_turns=args.back_turns,
         ),
         env=environment,
     )
@@ -838,6 +860,13 @@ def main(argv: list[str] | None = None) -> int:
         and (args.agent is not None or args.parent_session is not None)
     ):
         parser.error("--no-agent cannot be combined with --agent or --parent-session")
+    if args.command == "fork" and args.back_turns is not None:
+        if args.back_turns < 0:
+            parser.error("--back-turns must be a non-negative integer")
+        if args.no_agent:
+            parser.error("--back-turns cannot be combined with --no-agent")
+        if args.agent is not None and args.agent != "borg1":
+            parser.error("--back-turns is only supported for --agent borg1")
     if (
         args.command == "session"
         and args.session_action == "validate"
@@ -1752,6 +1781,7 @@ def main(argv: list[str] | None = None) -> int:
                         },
                         "muse": {"extra_args": list(resolved.muse_extra_args)},
                         "opencode": {"extra_args": list(resolved.opencode_extra_args)},
+                        "borg1": {"extra_args": list(resolved.borg1_extra_args)},
                     },
                 }
                 output_kind = args.output

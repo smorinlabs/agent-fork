@@ -488,5 +488,7 @@ def test_opencode_resolves_in_auto_strict_and_explicit_modes(repo_scenario):
     )
     with pytest.raises(AgentDetectionError, match="--agent opencode requires"):
         detect_agent({}, explicit_agent="opencode")
-    with pytest.raises(AgentDetectionError, match="claude, codex, muse, or opencode"):
+    with pytest.raises(
+        AgentDetectionError, match="claude, codex, muse, opencode, or borg1"
+    ):
         detect_agent({}, explicit_agent="alien", explicit_parent_session="x")

@@ -8,7 +8,7 @@ uncommitted file copied and verified.**
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/smorinlabs/agent-fork/blob/main/LICENSE)
 
-You are deep in a Claude Code, Codex, or OpenCode session. The agent has context you do not
+You are deep in a Claude Code, Codex, Muse, OpenCode, or borg1 session. The agent has context you do not
 want to rebuild, and your working tree is full of uncommitted work. Now you want
 to try a *second* approach — without stashing, without losing the first one, and
 without starting the conversation over.
@@ -159,8 +159,9 @@ uvx --isolated --refresh --from git+https://github.com/smorinlabs/agent-fork age
 **Requirements:** Python 3.11+ and Git 2.19+. Forking an agent session
 additionally needs Claude Code 2.0.73+, Codex 0.95+ (Codex's native `fork`
 itself requires 0.81+), Muse Code (verified with 1.4.20; no minimum is
-enforced), or OpenCode with its background service (verified with 2.2.7; no
-minimum is enforced). Run `agent-fork doctor` to check the CLIs at once.
+enforced), OpenCode with its background service (verified with 2.2.7; no
+minimum is enforced), or borg1 (verified with 1.0.5; no minimum is enforced).
+Run `agent-fork doctor` to check the CLIs at once.
 
 ### Alternative: local skill install
 
@@ -229,7 +230,8 @@ agent-fork cleanup try-redis --yes   # remove one when you are done
 ## How it works
 
 1. **Detect** the agent and parent session from `CLAUDE_CODE_SESSION_ID`,
-   `CODEX_THREAD_ID`, or `OPENCODE_SESSION_ID` — or accept both explicitly as
+   `CODEX_THREAD_ID`, `MUSE_SESSION_ID`, `OPENCODE_SESSION_ID`, or
+   `BORG1_SESSION_ID` — or accept both explicitly as
    flags.
 2. **Anchor** to the parent's current commit and create the fork branch.
 3. **Create** a linked Git worktree at the destination.
@@ -316,7 +318,7 @@ directory. Agent-owned session files are never removed.
 
 ## Session inspection and validation
 
-Use the same interface inside Claude Code, Codex, or OpenCode:
+Use the same interface inside Claude Code, Codex, Muse, OpenCode, or borg1:
 
 ```bash
 agent-fork session
@@ -340,9 +342,11 @@ one detected agent identity:
 fork:   cd '<resolved-directory>' && claude --session-id '<fresh-child-uuid>' --resume '<current-session-id>' --fork-session
         codex fork '<current-thread-id>' -C '<resolved-directory>'
         cd '<resolved-directory>' && child=$(opencode api session.fork --param sessionID=<current-session-id> -d '{}' | sed -n '…') && [ -n "$child" ] && opencode --session "$child"
+        cd '<resolved-directory>' && borg1 --fork '<current-session-id>' --session-id '<fresh-child-uuid>' [--cut-seq <safe-tip>]
 resume: cd '<resolved-directory>' && claude --resume '<current-session-id>'
         codex resume '<current-thread-id>' -C '<resolved-directory>'
         cd '<resolved-directory>' && opencode --session <current-session-id>
+        cd '<resolved-directory>' && borg1 --resume '<current-session-id>'
 ```
 
 OpenCode has no single command that forks a session and opens it without
@@ -358,6 +362,7 @@ stored on disk.
 ```text
 claude: <CLAUDE_CONFIG_DIR|~/.claude>/projects/<encoded-directory>/<session-id>.jsonl
 codex:  <CODEX_HOME|~/.codex>/sessions/<YYYY>/<MM>/<DD>/rollout-<timestamp>-<thread-id>.jsonl
+borg1:  <BORG1_SESSION_FILE|~/.borg1/sessions/<session-id>.jsonl>
 ```
 
 `transcript.path` is the absolute path and `transcript.exists` says whether a
@@ -399,11 +404,11 @@ while the session runs, and Claude Code can change a derived name, so treat it
 as an address for now, not as the session's identity.
 
 Inspection also reports `message_route`: how another session can send this
-one a message, for Claude Code, Codex, Muse, and OpenCode. It is printed as
-`message route:`. Muse and OpenCode are full agents (see
-[Muse sessions](#muse-sessions) and
-[Forking an OpenCode session](#forking-an-opencode-session)); both routes stay
-`address_only`.
+one a message, for Claude Code, Codex, Muse, OpenCode, and borg1. It is printed
+as `message route:`. Muse, OpenCode, and borg1 are full agents (see
+[Muse sessions](#muse-sessions),
+[Forking an OpenCode session](#forking-an-opencode-session), and
+[borg1 sessions](#borg1-sessions)); their routes stay `address_only`.
 
 | Tool | Detected by | `status` | `address` | `command` (message goes…) |
 |---|---|---|---|---|
@@ -411,13 +416,14 @@ one a message, for Claude Code, Codex, Muse, and OpenCode. It is printed as
 | Codex | `CODEX_THREAD_ID` | `available` | thread ID | `codex queue --thread <id> --message` (as the final argument) |
 | Muse | `MUSE_SESSION_ID` | `address_only` | session ID; `name` from `muse sessions --json` | none: `muse session-message send` refuses unverified senders |
 | OpenCode | `OPENCODE=1` or `OPENCODE_SESSION_ID` | `address_only` | `ses_…` session ID | none |
+| borg1 | `BORG1_SESSION_ID` | `address_only` | session ID; `name` from borg1 session log | none |
 
 Other statuses: `not_detected` (no tool's signal), `ambiguous` (signals from
 more than one tool: presence alone cannot show which session is nested in
 which, so none is guessed), and `unsafe_input` (an ID with characters that
-are unsafe to print or quote). When Muse or OpenCode signals are present,
-`messaging` reports `not_applicable`, so a nested session never borrows the
-outer Claude session's name.
+are unsafe to print or quote). When Muse, OpenCode, or borg1 signals are
+present, `messaging` reports `not_applicable`, so a nested session never
+borrows the outer Claude session's name.
 
 What has been verified (2026-11-12; Codex 0.167.2, Muse Code 1.4.18, OpenCode
 2.2.7): `codex queue` queued a message to a thread; Muse and OpenCode
@@ -534,8 +540,9 @@ record; cleanup adds no flag that prunes this metadata automatically.
 | Flag | Effect |
 |---|---|
 | `NAME` | Fork identity; derived from the current branch when omitted |
-| `--agent {claude,codex,muse,opencode}` | Host agent; detected when omitted |
-| `--parent-session ID_OR_NAME` | Parent session/thread ID (Claude, Codex, or Muse UUID, OpenCode `ses_` ID), or a renamed Codex session name |
+| `--agent {claude,codex,muse,opencode,borg1}` | Host agent; detected when omitted |
+| `--parent-session ID_OR_NAME` | Parent session/thread ID (Claude, Codex, Muse, or borg1 UUID, OpenCode `ses_` ID), or a renamed Codex session name |
+| `--back-turns N` | Exclude the last `N` completed turns from the forked session (`borg1` only) |
 | `--require-agent` | Refuse unless a single usable agent session is available |
 | `--no-agent` | Ignore agent signals; create only the branch and worktree |
 | `--branch BRANCH` | Explicit fork branch name |
@@ -596,8 +603,8 @@ Parent changes during the fork still fail verification and roll the fork back.
 flag: there is no configuration key or environment variable for it.
 
 The default `auto` mode detects the agent and parent session from
-`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID`, or
-`OPENCODE_SESSION_ID`. Signals from more than one agent are ambiguous, because
+`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID`,
+`OPENCODE_SESSION_ID`, or `BORG1_SESSION_ID`. Signals from more than one agent are ambiguous, because
 presence alone cannot show which session is nested in which, so automatic
 detection refuses with `agent_not_detected` and `--agent` chooses. They can be
 supplied explicitly:
@@ -743,6 +750,39 @@ What to expect:
   name from `muse sessions --json`, and, for a fork, its parent from the log's
   first `session.fork.created` record.
 
+### borg1 sessions
+
+`borg1` stores each session as an append-only JSONL file
+(`~/.borg1/sessions/<session-id>.jsonl`, or `BORG1_SESSION_FILE` when launched
+with `--sessions-dir` / `--home`) with native header lineage
+(`parent_session_id`, `forked_from_seq`, `git_common_dir`) and supports
+lock-free single-shot interactive forking:
+
+```bash
+cd '<worktree>' && borg1 --fork '<parent-uuid>' --session-id '<child-uuid>' [--cut-seq <SEQ>] -n '<name>'
+```
+
+- **Lazy, zero-mutation fork:** `agent-fork fork` never mutates `borg1` session
+  logs; the child session is created only when you paste the printed command.
+  Interactive `borg1 --fork` always opens idle (never auto-runs a turn) and
+  prompts once to trust the new worktree (`~/.borg1/trust.toml`).
+- **Turn-cutoff safety (`--cut-seq` and `--back-turns`):** When invoked from
+  inside a live `borg1` turn (for example, after asking the agent to fork this
+  session), `agent-fork` reads the parent log lock-free and automatically pins
+  `--cut-seq <safe-tip>` to the last completed `TurnEnded` boundary so pasting
+  the command later excludes the invoking `"fork this session"` turn. Pass
+  `--back-turns N` on `agent-fork fork` to exclude `N` additional completed
+  turns (validated before any Git mutation).
+- **Ephemeral runs:** `borg1 exec --no-session-persistence` sets
+  `BORG1_SESSION_ID` without writing a log file (`BORG1_SESSION_FILE` is
+  scrubbed). `agent-fork session` reports `transcript.exists: false` and
+  `lineage.status: unavailable`, and `agent-fork fork` refuses with
+  `session_not_found` (exit 3).
+- **Zero-subprocess inspection:** `agent-fork session` reads the parent log
+  directly (bounded, lock-free) to report the transcript path, custom name from
+  `session_renamed` records, native `parent_session_id`, sibling parent name,
+  and `address_only` `message_route` (`borg1-session`).
+
 ## Configuration
 
 Configuration is TOML, discovered per the XDG/project precedence documented in
@@ -815,6 +855,9 @@ session_name_resolution = true
 extra_args = []
 
 [agents.opencode]
+extra_args = []
+
+[agents.borg1]
 extra_args = []
 ```
 
