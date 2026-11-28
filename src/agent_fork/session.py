@@ -725,7 +725,12 @@ def inspect_session(
             "pin --cut-seq (pasting after an in-progress turn finishes may "
             "include it)"
         )
-    elif agent == "borg1" and transcript.path is not None and transcript.exists:
+    elif (
+        agent == "borg1"
+        and borg1_meta is None
+        and transcript.path is not None
+        and transcript.exists
+    ):
         notices.append(
             f"borg1 session log {transcript.path} could not be parsed; "
             "open-turn status could not be verified, so fork_command does not "

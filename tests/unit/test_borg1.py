@@ -539,7 +539,8 @@ def test_borg1_session_inspection_reports_lineage_route_and_cutoff(
     assert inspected.message_route.channel == "borg1-session"
     assert inspected.message_route.command is None
     assert inspected.fork_command.status == "available"
-    # Live open turn -> fork_command automatically pins --cut-seq 3!
+    # Live open turn -> fork_command automatically pins --cut-seq 3, with no notices.
+    assert inspected.notices == ()
     assert inspected.fork_command.command == (
         f"cd {world.parent_path} && borg1 --fork {CHILD} "
         f"--session-id {GRANDPARENT} --cut-seq 3"
@@ -550,16 +551,38 @@ def test_borg1_session_inspection_reports_lineage_route_and_cutoff(
         == f"cd {world.parent_path} && borg1 --resume {CHILD}"
     )
 
+    # Valid idle log emits no parsing-failure or truncation notices.
+    idle_env = {**world.env, "HOME": str(home), "BORG1_SESSION_ID": PARENT}
+    idle = inspect_session(
+        idle_env, cwd=world.parent_path, child_session_id=GRANDPARENT
+    )
+    assert idle.notices == ()
+    assert idle.fork_command.command == (
+        f"cd {world.parent_path} && borg1 --fork {PARENT} --session-id {GRANDPARENT}"
+    )
+
     # Truncated log omits --cut-seq and discloses that via notices.
     header_len = len(child_log.read_bytes().splitlines()[0])
-    monkeypatch.setattr(agents_mod, "BORG1_LOG_BYTE_LIMIT", header_len + 32)
-    truncated = inspect_session(
-        env, cwd=world.parent_path, child_session_id=GRANDPARENT
-    )
+    with monkeypatch.context() as mp:
+        mp.setattr(agents_mod, "BORG1_LOG_BYTE_LIMIT", header_len + 32)
+        truncated = inspect_session(
+            env, cwd=world.parent_path, child_session_id=GRANDPARENT
+        )
     assert truncated.fork_command.command == (
         f"cd {world.parent_path} && borg1 --fork {CHILD} --session-id {GRANDPARENT}"
     )
     assert any("bounded scan cap" in n and "--cut-seq" in n for n in truncated.notices)
+    assert not any("could not be parsed" in n for n in truncated.notices)
+
+    # Unparseable existing log omits --cut-seq and emits a parsing-failure notice.
+    corrupt_log = sessions_dir / f"{GRANDPARENT}.jsonl"
+    corrupt_log.write_text("not-valid-json\n")
+    corrupt_env = {**world.env, "HOME": str(home), "BORG1_SESSION_ID": GRANDPARENT}
+    corrupt = inspect_session(
+        corrupt_env, cwd=world.parent_path, child_session_id=CHILD
+    )
+    assert corrupt.lineage_status == "unavailable"
+    assert any("could not be parsed" in n and "--cut-seq" in n for n in corrupt.notices)
 
 
 @pytest.mark.matrix("T-BRG-10")
