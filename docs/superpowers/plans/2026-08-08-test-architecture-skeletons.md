@@ -220,7 +220,6 @@ git commit -m "test: author logic, surface, experiment, and fixture matrix rows"
 Signatures only (skeleton phase). Bodies land via TDD in the VM, G-FIX first.
 Spec: docs/superpowers/specs/2026-08-08-test-architecture-design.md §6.
 """
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -234,7 +233,6 @@ TEST_HARNESS_GIT_MIN = (2, 43)  # spec §2/§7.5 — F/C/R tiers hard-error belo
 @dataclass(frozen=True)
 class StateSpec:
     """One file-state element of a scenario (spec §6.3 vocabulary)."""
-
     kind: str
     path: str
     target: str | None = None
@@ -244,7 +242,6 @@ class StateSpec:
 @dataclass(frozen=True)
 class OriginSpec:
     """Local bare-repo remote: wired, fetched, set-head applied (spec §6.4)."""
-
     pushed: int = 0
     unpushed: int = 0
 
@@ -252,7 +249,6 @@ class OriginSpec:
 @dataclass(frozen=True)
 class RepoSpec:
     """Declarative world description consumed by repo_scenario (spec §6.1)."""
-
     topology: str = "plain@branch"
     states: tuple[StateSpec, ...] = ()
     remote: OriginSpec | None = None
@@ -261,7 +257,6 @@ class RepoSpec:
 def staged(modify: str | None = None, add: str | None = None) -> StateSpec:
     """Staged modification or staged new file."""
     raise NotImplementedError("skeleton phase: implemented in VM TDD")
-
 
 # ... one constructor per vocabulary item, same shape:
 # unstaged(), untracked(path|symlink=..., target=...), ignored(), symlink_state(),
@@ -296,10 +291,8 @@ class WorldHandle:
 @pytest.fixture
 def repo_scenario():
     """Build a WorldHandle from a RepoSpec. Sealed whitelist env (spec §6.2)."""
-
     def _build(topology: str = "plain@branch", states=(), remote=None) -> WorldHandle:
         raise NotImplementedError("skeleton phase: implemented in VM TDD")
-
     return _build
 
 
@@ -419,9 +412,7 @@ git commit -m "test: stub fixtures/ and unit/ tier rows"
 
 ```python
 @pytest.mark.matrix("T-EXP-04")
-@pytest.mark.skip(
-    reason="retired: T-EXP-04 until v1.1 (A8 — D14 mooted the .jsonl-copy fallback)"
-)
+@pytest.mark.skip(reason="retired: T-EXP-04 until v1.1 (A8 — D14 mooted the .jsonl-copy fallback)")
 def test_jsonl_copy_last_resort():
     """T-EXP-04 — retired. Returns with the v1.1 fallback ladder."""
     raise NotImplementedError
@@ -495,7 +486,6 @@ def test_collect_items_reads_marker_and_skip_reason(tmp_path):
         "def test_a():\n    raise NotImplementedError\n"
     )
     from scripts.check_matrix import collect_items
-
     items = collect_items(tmp_path)
     assert items[0].matrix_id == "T-CFG-01"
     assert items[0].skip_reason.startswith("pending:")
@@ -528,11 +518,8 @@ git commit -m "feat: check-matrix parsers for matrix doc and collected items"
 from scripts.check_matrix import Group, Item, Row, run_checks
 
 TIER_DIRS = {
-    "tests/unit": "U",
-    "tests/pipeline": "F",
-    "tests/cli": "C",
-    "tests/live": "R",
-    "tests/fixtures": "F",
+    "tests/unit": "U", "tests/pipeline": "F", "tests/cli": "C",
+    "tests/live": "R", "tests/fixtures": "F",
 }
 
 
@@ -545,9 +532,7 @@ def _row(rid, status="live", tier="U"):
 
 
 def _item(mid, path="tests/unit/test_x.py", skip="pending: x"):
-    return [
-        Item(nodeid=f"{path}::t[{mid}]", path=path, matrix_id=mid, skip_reason=skip)
-    ]
+    return [Item(nodeid=f"{path}::t[{mid}]", path=path, matrix_id=mid, skip_reason=skip)]
 
 
 def test_check1_live_cell_without_item_fails():
@@ -557,11 +542,7 @@ def test_check1_live_cell_without_item_fails():
 
 def test_check2_retired_and_requires_real_cli_skips_are_exempt():
     groups = _group("G-EXP", "done", [_row("T-EXP-04", status="retired", tier="R")])
-    items = _item(
-        "T-EXP-04",
-        path="tests/live/test_exp.py",
-        skip="retired: T-EXP-04 until v1.1 (A8)",
-    )
+    items = _item("T-EXP-04", path="tests/live/test_exp.py", skip="retired: T-EXP-04 until v1.1 (A8)")
     assert run_checks(groups, items, TIER_DIRS) == []
 
 

@@ -670,15 +670,15 @@ literal empty transcript.
 At the `ambiguous` early return (line 279), after `resume_command=...`:
 
 ```python
-resume_command = (SessionResumeCommand("ambiguous", None),)
-transcript = (SessionTranscript(None, False),)
+            resume_command=SessionResumeCommand("ambiguous", None),
+            transcript=SessionTranscript(None, False),
 ```
 
 At the `absent`/`incomplete` early return (line 294), after `resume_command=...`:
 
 ```python
-resume_command = (SessionResumeCommand("not_detected", None),)
-transcript = (SessionTranscript(None, False),)
+            resume_command=SessionResumeCommand("not_detected", None),
+            transcript=SessionTranscript(None, False),
 ```
 
 The remaining five return sites all flow through the `_inspection()` closure.
@@ -695,8 +695,8 @@ and inside that closure's `SessionInspection(...)` call, after
 `resume_command=resume_command,`:
 
 ```python
-resume_command = (resume_command,)
-transcript = (transcript,)
+            resume_command=resume_command,
+            transcript=transcript,
 ```
 
 - [ ] **Step 9: Update the two direct constructions in existing tests**
@@ -843,24 +843,20 @@ In `_parser()`, replace the `session` subparser's existing `description` and
 `epilog` values with:
 
 ```python
-description = (
-    (
-        "Report agent-neutral current-session evidence, locate its transcript "
-        "file, and construct its native fork command and resume (rehydrate) "
-        "command without executing either."
-    ),
-)
-epilog = (
-    (
-        "Examples:\n"
-        "  agent-fork session          # human inspection, transcript, commands\n"
-        "  agent-fork session --json   # exact commands in fork_command.command "
-        "and resume_command.command; transcript file in transcript.path\n\n"
-        "Command availability means constructible, not preflighted.\n"
-        "A transcript path is reported even when the file is not yet on disk; "
-        "transcript.exists says which."
-    ),
-)
+        description=(
+            "Report agent-neutral current-session evidence, locate its transcript "
+            "file, and construct its native fork command and resume (rehydrate) "
+            "command without executing either."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  agent-fork session          # human inspection, transcript, commands\n"
+            "  agent-fork session --json   # exact commands in fork_command.command "
+            "and resume_command.command; transcript file in transcript.path\n\n"
+            "Command availability means constructible, not preflighted.\n"
+            "A transcript path is reported even when the file is not yet on disk; "
+            "transcript.exists says which."
+        ),
 ```
 
 - [ ] **Step 5: Run the tests to verify they pass**
