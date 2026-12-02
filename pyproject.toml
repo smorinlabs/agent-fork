@@ -34,7 +34,7 @@ Issues = "https://github.com/smorinlabs/agent-fork/issues"
 agent-fork = "agent_fork.cli:main"
 
 [build-system]
-requires = ["uv_build>=0.11.29,<0.12.0"]
+requires = ["uv_build>=0.13.12,<1.0"]
 build-backend = "uv_build"
 
 [tool.ruff]
@@ -43,6 +43,9 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.ruff.format]
+exclude = ["docs/superpowers/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -57,6 +60,6 @@ markers = [
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
-    "ruff>=0.15.22",
-    "ty>=0.0.61",
+    "ruff>=0.17.6",
+    "ty>=1.0.0",
 ]

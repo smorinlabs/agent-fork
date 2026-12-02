@@ -192,7 +192,7 @@ class EntryUnreadableError(AgentForkError):
         # stable machine details schema; capture uses it to freeze the exact
         # successful lstat that preceded a failed read.
         self.sentinel = sentinel
-        self.details: dict[str, object] = {
+        self.details = {
             "entry": {
                 "path": escape_terminal_text(path),
                 "reason": reason,
@@ -234,7 +234,7 @@ class StrictSkipRefusedError(AgentForkError):
             "--strict refused a fork with skipped entries"
             + (f": {named}" if named else "")
         )
-        self.details: dict[str, object] = {
+        self.details = {
             "skipped": entries,
             "count": len(entries),
         }

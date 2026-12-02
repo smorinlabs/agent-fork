@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import signal
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -672,7 +672,7 @@ def _remove_own_creation(
 
 
 @contextmanager
-def _terminal_signals_ignored() -> Iterator[None]:
+def _terminal_signals_ignored() -> Generator[None, None, None]:
     # Signal dispositions can only be changed from the main thread.
     if threading.current_thread() is not threading.main_thread():
         yield
