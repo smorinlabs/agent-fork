@@ -183,6 +183,7 @@ FreshnessStatus = Literal[
 EvidenceStatus = Literal["current", "last_known_good", "unknown", "superseded"]
 ChangedSource = Literal["target", "parent", "other"]
 
+
 @dataclass(frozen=True)
 class InferenceAssessment:
     status: FreshnessStatus
@@ -199,6 +200,7 @@ class InferenceAssessment:
 
     def notice(self) -> str: ...
     def document(self) -> dict[str, object]: ...
+
 
 def assess_inference(
     record: InferenceRecord, *, env: Mapping[str, str] | None = None
@@ -739,8 +741,9 @@ Add to `claude_lineage_inference.py`:
 
 ```python
 class CorpusLimitError(ValueError):
-    def __init__(self, limit: str, allowed: int, observed: int, *, scope: str = "corpus"):
-        ...
+    def __init__(
+        self, limit: str, allowed: int, observed: int, *, scope: str = "corpus"
+    ): ...
 ```
 
 Subclassing `ValueError` is deliberate: every existing `except ValueError`

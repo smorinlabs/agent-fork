@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import subprocess
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -111,7 +111,7 @@ def _make_unmerged_index(world, checkout: Path, path: str = "tracked.txt") -> No
 
 
 @contextmanager
-def _request_counter() -> Iterator[tuple[str, list[str]]]:
+def _request_counter() -> Generator[tuple[str, list[str]], None, None]:
     requests: list[str] = []
 
     class Handler(BaseHTTPRequestHandler):

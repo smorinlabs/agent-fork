@@ -9,7 +9,7 @@ import re
 import stat as stat_module
 import time
 from collections import deque
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -225,7 +225,9 @@ def _identity(value: os.stat_result) -> tuple[int, int, int, int]:
 
 
 @contextmanager
-def _stable_reader(path: Path) -> Iterator[tuple[BinaryIO, os.stat_result]]:
+def _stable_reader(
+    path: Path,
+) -> Generator[tuple[BinaryIO, os.stat_result], None, None]:
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(path, flags)
     stream: BinaryIO | None = None

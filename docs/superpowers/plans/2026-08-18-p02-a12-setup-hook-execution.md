@@ -384,22 +384,22 @@ Config plumbing:
 ```python
 @dataclass(frozen=True)
 class SetupHookResult:
-    path: str                    # always ".agent-fork/worktree-setup.sh"
+    path: str  # always ".agent-fork/worktree-setup.sh"
     present: bool
-    policy: str                  # "tracked" | "any" | "off" — the resolved policy in effect
-    eligibility: str             # "eligible" | "untracked" | "modified"
-                                 #  | "not_a_regular_blob" | "absent" | "unchecked"
-    status: str                  # "ran" | "skipped" | "disabled" | "absent"
-                                 #  | "failed_to_start"
-    reason: str | None           # populated for "skipped" and "failed_to_start"
-    exit_code: int | None        # None unless status == "ran"
+    policy: str  # "tracked" | "any" | "off" — the resolved policy in effect
+    eligibility: str  # "eligible" | "untracked" | "modified"
+    #  | "not_a_regular_blob" | "absent" | "unchecked"
+    status: str  # "ran" | "skipped" | "disabled" | "absent"
+    #  | "failed_to_start"
+    reason: str | None  # populated for "skipped" and "failed_to_start"
+    exit_code: int | None  # None unless status == "ran"
     timed_out: bool
-    descendants_cleared: bool    # False when the hook outlived itself
+    descendants_cleared: bool  # False when the hook outlived itself
     duration_seconds: float | None
     timeout_seconds: int
-    stdout_tail: str             # escaped, bounded
-    stderr_tail: str             # escaped, bounded
-    stdout_bytes: int            # pre-bound totals
+    stdout_tail: str  # escaped, bounded
+    stderr_tail: str  # escaped, bounded
+    stdout_bytes: int  # pre-bound totals
     stderr_bytes: int
     truncated: bool
     notices: tuple[str, ...]
@@ -508,13 +508,15 @@ Execution path — two bounds, because a pipe outlives its writer's parent:
 stdout, stderr, outcome = _collect_output(
     process,
     leader_deadline=started + policy.timeout_seconds,
-    drain_seconds=SETUP_HOOK_DRAIN_SECONDS,   # 2.0
+    drain_seconds=SETUP_HOOK_DRAIN_SECONDS,  # 2.0
 )
 if outcome == "timed_out":
     timed_out = True
     reap_notices = _reap(group)
-    stdout, stderr, outcome = _collect_output(   # bounded drain, never open-ended
-        process, leader_deadline=time.monotonic(), drain_seconds=SETUP_HOOK_DRAIN_SECONDS
+    stdout, stderr, outcome = _collect_output(  # bounded drain, never open-ended
+        process,
+        leader_deadline=time.monotonic(),
+        drain_seconds=SETUP_HOOK_DRAIN_SECONDS,
     )
 if outcome == "detached":
     _abandon_pipes(process)

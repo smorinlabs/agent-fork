@@ -161,12 +161,14 @@ AgentSignalName = Literal[
     "CODEX_THREAD_ID",
 ]
 
+
 @dataclass(frozen=True)
 class AgentSignalAssessment:
     status: AgentSignalStatus
     context: AgentContext | None
     present: tuple[AgentSignalName, ...]
     missing: tuple[AgentSignalName, ...]
+
 
 def assess_agent_signals(env: Mapping[str, str]) -> AgentSignalAssessment: ...
 ```

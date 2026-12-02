@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from functools import lru_cache
-from typing import cast
 
 
 @lru_cache(maxsize=1)
@@ -49,7 +48,7 @@ def _subparser_choices(
 ) -> dict[str, argparse.ArgumentParser]:
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
-            return cast(dict[str, argparse.ArgumentParser], dict(action.choices))
+            return dict(action.choices)
     return {}
 
 
