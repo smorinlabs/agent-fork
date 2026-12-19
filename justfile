@@ -38,7 +38,13 @@ test-git-matrix:
 
 # Benchmark fork wall-clock with a 50k-object submodule versus none (no gate)
 measure-clone-cost:
-    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false bash scripts/measure_clone_cost.sh
+    #!/usr/bin/env bash
+    set -euo pipefail
+    idx="${GIT_CONFIG_COUNT:-0}"
+    export "GIT_CONFIG_KEY_${idx}=maintenance.auto"
+    export "GIT_CONFIG_VALUE_${idx}=false"
+    export GIT_CONFIG_COUNT="$((idx + 1))"
+    bash scripts/measure_clone_cost.sh
 
 # Run rollback signal tests in an unrestricted process environment
 test-signals:
