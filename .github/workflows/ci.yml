@@ -92,4 +92,4 @@ jobs:
       - name: Build, install, and exercise the packaged entry point
         run: just clean-install
       - name: Exercise blocking CLI contract fixtures
-        run: uv run pytest tests/cli -q
+        run: just test-cli
