@@ -103,6 +103,13 @@ ci-local *args:
         command -v uv >/dev/null 2>&1 || { echo "Missing prerequisite 'uv'. Install via: brew install uv" >&2; exit 1; }
     fi
     if [ "$target_os" = "linux" ]; then
+        if [ "$dry_run" -eq 0 ]; then
+            for sh in zsh fish; do
+                if ! command -v "$sh" >/dev/null 2>&1; then
+                    echo "[ci-local] WARN: '${sh}' not found — ${sh} completion syntax checks will be skipped (reduced coverage vs CI)" >&2
+                fi
+            done
+        fi
         steps=(check-matrix strict-collect fmt-check lint typecheck version-check test test-signals clean-install test-cli)
     else
         if [ "$dry_run" -eq 0 ]; then
