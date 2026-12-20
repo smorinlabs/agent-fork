@@ -47,6 +47,7 @@ def test_fork_into_names_any_child_it_could_not_clean_up(
         opencode_api.fork_into(binary, "ses_parent1", target, env)
     assert ["api", "session.remove", "--param", "sessionID=bogus"] in fake.calls()
 
+    default_timeout = opencode_api.OPENCODE_API_TIMEOUT
     monkeypatch.setattr(opencode_api, "OPENCODE_API_TIMEOUT", 1)
     fake.update(replies={}, sleep={"session.fork": 5})
     with pytest.raises(opencode_api.OpencodeApiError) as slow:
@@ -55,6 +56,8 @@ def test_fork_into_names_any_child_it_could_not_clean_up(
     assert slow.value.uncertain is True
 
     # A definite refusal (the server answered with an HTTP status) gets no hint.
+    # Restore the default bound so a slow stub start under load is not a timeout.
+    monkeypatch.setattr(opencode_api, "OPENCODE_API_TIMEOUT", default_timeout)
     fake.update(sleep={}, fail={"session.fork": {"code": 1, "stderr": "HTTP 400\n"}})
     with pytest.raises(opencode_api.OpencodeApiError) as refused:
         opencode_api.fork_into(binary, "ses_parent1", target, env)

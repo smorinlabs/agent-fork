@@ -55,3 +55,4 @@ file plus those.
 - [x] **P09** — [OpenCode as a full agent-fork agent](projects/P09-opencode-full-agent.md)
 - [x] **P10** — [CI macOS compatibility job speedup](projects/P10-ci-macos-compat-speedup.md)
 - [x] **P11** — [borg1 as a full agent-fork agent](projects/P11-borg1-full-agent.md)
+- [~] **P12** — [CI parallel tests and faster clone-cost fixture](projects/P12-ci-parallel-tests.md)

@@ -1,8 +1,8 @@
 name: Clone-cost benchmark
 
 # Fork wall-clock with a 50k-object submodule versus none (A6b step 7). The
-# benchmark has no numeric gate and takes ~4 minutes, almost all of it fixture
-# build, the measured fork itself, and fixture teardown, so it is not run on
+# benchmark has no numeric gate and takes ~3 minutes, almost all of it fixture
+# build and the measured fork itself, so it is not run on
 # every pull request: only on PRs that touch the clone/submodule-carry path,
 # plus every push to main, nightly, and on demand. Do not make this check
 # required — a path-filtered required check stays pending on unrelated PRs.
@@ -34,7 +34,7 @@ jobs:
   clone-cost:
     name: Submodule clone-cost benchmark
     runs-on: macos-latest
-    # Observed runtime is ~4 minutes inside the old combined step.
+    # Observed runtime is ~2-3 minutes.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
