@@ -12,7 +12,6 @@ worktree_root=$(git rev-parse --show-toplevel)
 
 # agent_fork_bin points into the project venv; check_git_matrix.sh used to
 # create it as a side effect of `uv run pytest`, so build it explicitly here.
-echo "TEMP-PHASE start $SECONDS" >&2
 (cd "$worktree_root" && uv sync --locked)
 
 # Clone-cost measurement (A6b step 7). Fork a fixture with one large
@@ -64,7 +63,6 @@ measure_clone_cost() {
   export XDG_STATE_HOME="$tmp/xdg-state"
   agent_fork_bin="$worktree_root/.venv/bin/agent-fork"
 
-  echo "TEMP-PHASE after-uv-sync $SECONDS" >&2
   local sub="$tmp/big-submodule"
   git init -q "$sub"
   git -C "$sub" config user.email bench@example.com
@@ -81,7 +79,6 @@ measure_clone_cost() {
   for i in $(seq 1 50000); do
     printf '%d' "$i" >"$sub/file-$i.txt"
   done
-  echo "TEMP-PHASE after-file-writes $SECONDS" >&2
   # Fixture build time is not measured, and a serial `git add -A` writing
   # 50k loose objects was its largest cost (~48s locally). Write the same
   # loose objects with parallel `hash-object -w` workers, then stage them
@@ -102,7 +99,6 @@ measure_clone_cost() {
     git -C "$sub" update-index --add --index-info
   git -C "$sub" update-index -q --refresh
   git -C "$sub" commit -q -m 'seed 50k objects'
-  echo "TEMP-PHASE after-objects-and-commit $SECONDS" >&2
   local loose
   loose=$(git -C "$sub" count-objects | cut -d' ' -f1)
   if [ "$loose" -ne 50002 ]; then
@@ -114,10 +110,12 @@ measure_clone_cost() {
   git init -q "$with_sub"
   git -C "$with_sub" config user.email bench@example.com
   git -C "$with_sub" config user.name bench
-  git -C "$with_sub" -c protocol.file.allow=always submodule add -q "$sub" vendor/big
+  # Parallel checkout of the 50k-file submodule; `-c` reaches the clone this
+  # spawns but is not persisted, so the measured fork below is unaffected.
+  git -C "$with_sub" -c checkout.workers=0 -c protocol.file.allow=always \
+    submodule add -q "$sub" vendor/big
   git -C "$with_sub" commit -q -m 'add big submodule'
 
-  echo "TEMP-PHASE after-submodule-add $SECONDS" >&2
   local without_sub="$tmp/parent-without-submodule"
   git init -q "$without_sub"
   git -C "$without_sub" config user.email bench@example.com

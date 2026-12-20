@@ -12,7 +12,7 @@ jobs:
   matrix-and-tests:
     name: Matrix, strict collection, and tests
     runs-on: ubuntu-latest
-    # Backstop only. Observed runtime is ~96s; without an explicit bound a job
+    # Backstop only. Observed runtime is ~75s; without an explicit bound a job
     # inherits GitHub's 360-minute default, which is how a hung apt step held a
     # runner for hours on PR #51.
     timeout-minutes: 15
@@ -56,7 +56,7 @@ jobs:
   git-compatibility:
     name: Apple Git and Flox Git compatibility
     runs-on: macos-latest
-    # Observed step runtime is ~41s plus ~43s for the Flox install. The
+    # Observed step runtime is ~30s plus ~35s for the Flox install. The
     # submodule clone-cost benchmark that used to make this step ~280s lives in
     # clone-cost.yml, which skips pull requests that do not touch its paths.
     timeout-minutes: 20
@@ -77,7 +77,7 @@ jobs:
   conformance:
     name: Clean-install CLI conformance
     runs-on: ubuntu-latest
-    # Observed runtime is ~33s.
+    # Observed runtime is ~30s.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
