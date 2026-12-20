@@ -55,8 +55,11 @@ measure_clone_cost() {
   # variable sidesteps both problems: the trap can stay single-quoted
   # (safe, normal deferred evaluation) and still see `$tmp` at fire time
   # because the variable was never local to begin with.
+  #
+  # The removal runs in the background: deleting the 100k-file fixture took
+  # ~22s locally and ~50s in CI, and nothing after this script needs it gone.
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
+  trap 'rm -rf "$tmp" >/dev/null 2>&1 &' EXIT
   export XDG_STATE_HOME="$tmp/xdg-state"
   agent_fork_bin="$worktree_root/.venv/bin/agent-fork"
 
@@ -76,8 +79,32 @@ measure_clone_cost() {
   for i in $(seq 1 50000); do
     printf '%d' "$i" >"$sub/file-$i.txt"
   done
-  git -C "$sub" add -A
+  # Fixture build time is not measured, and a serial `git add -A` writing
+  # 50k loose objects was its largest cost (~48s locally). Write the same
+  # loose objects with parallel `hash-object -w` workers, then stage them
+  # from the computed OIDs. The result is identical to `add -A`: 50,002
+  # loose objects after the commit and the same tree OID (verified against
+  # the serial build). The refresh fills in the index stat data `add -A`
+  # would have recorded.
+  local jobs chunk
+  jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+  seq 1 50000 | sed 's/.*/file-&.txt/' >"$tmp/paths"
+  split -l "$(((50000 + jobs - 1) / jobs))" "$tmp/paths" "$tmp/paths-chunk."
+  for chunk in "$tmp"/paths-chunk.*; do
+    (cd "$sub" && git hash-object -w --stdin-paths <"$chunk" | paste -d' ' - "$chunk" >"$chunk.oid") &
+  done
+  wait
+  cat "$tmp"/paths-chunk.*.oid |
+    awk '{ print "100644 " $1 "\t" $2 }' |
+    git -C "$sub" update-index --add --index-info
+  git -C "$sub" update-index -q --refresh
   git -C "$sub" commit -q -m 'seed 50k objects'
+  local loose
+  loose=$(git -C "$sub" count-objects | cut -d' ' -f1)
+  if [ "$loose" -ne 50002 ]; then
+    echo "clone-cost: fixture has $loose loose objects, expected 50002" >&2
+    exit 1
+  fi
 
   local with_sub="$tmp/parent-with-submodule"
   git init -q "$with_sub"

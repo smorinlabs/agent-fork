@@ -60,7 +60,7 @@ strict-collect:
 
 # Run blocking CLI contract fixtures
 test-cli:
-    uv run pytest tests/cli -q
+    uv run pytest -n auto tests/cli -q
 
 # Build a wheel, install it into a disposable venv, and smoke-test the entry point
 clean-install:
