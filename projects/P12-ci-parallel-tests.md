@@ -5,7 +5,7 @@
 - **Discussion:** https://github.com/smorinlabs/agent-fork/pull/90 (this project's PR)
 - **Prior art:** [P10 — CI macOS compatibility job speedup](P10-ci-macos-compat-speedup.md) (split the clone-cost benchmark into `clone-cost.yml`)
 
-## [~] Project P12: CI parallel tests and faster clone-cost fixture (CI only, no release)
+## [x] Project P12: CI parallel tests and faster clone-cost fixture (CI only, no release)
 **Goal**: cut `ci.yml` wall-clock to ≤2 minutes, and `clone-cost.yml` as far as
 possible, without dropping any coverage.
 
@@ -41,4 +41,5 @@ and repeated green runs.
       PR #90 run on dff6729: slowest job 82s (macOS compat), ubuntu tests 69s, conformance 31s. Clone-cost 182s → 167s on 43c6260 (setup ~85s: file writes 6s, objects+commit 31s, submodule add 48s; measured fork 50–67s), so clone-cost did not reach ≤2 minutes. Across PR runs the job took 132–182s (was 169–326s on `main`); the measured fork stayed within its historical 50–95s spread (51–72s on the new fixture). `checkout.workers=0` had no clear effect on CI (setup ~80s and ~97s against ~99s without it); kept as harmless.
 - [x] [P12-TS02] Stability: 5 consecutive green `ci.yml` runs on the PR head
       Green on dff6729, 43c6260, d9f4d77, and 4 attempts of run 50591778727 on 9cbb302 (slowest job 71–93s, ubuntu tests 65–80s, conformance 24–32s).
-- [ ] [P12-T07] Close P12 after PR #90 merges
+- [x] [P12-T07] Close P12 after PR #90 merges
+      PR #90 merged as ecf1da2 on 2026-12-20; main checkout fast-forwarded.
