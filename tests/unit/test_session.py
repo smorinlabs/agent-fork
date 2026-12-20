@@ -1460,6 +1460,7 @@ def test_opencode_lookup_failures_report_unavailable_without_mutation(
     assert stopped.fork_command.status == "available"
 
     fake.update(service="http://127.0.0.1:49374")
+    default_lookup_timeout = opencode_api.OPENCODE_LOOKUP_TIMEOUT
     monkeypatch.setattr(opencode_api, "OPENCODE_LOOKUP_TIMEOUT", 1)
     for failure in (
         {"code": 1, "stderr": "Error: Could not reach server"},
@@ -1472,6 +1473,8 @@ def test_opencode_lookup_failures_report_unavailable_without_mutation(
         assert report.lineage_status == "unavailable"
         assert any("session.get" in notice for notice in report.notices)
 
+    # Restore the default bound so a slow stub start under load is not a timeout.
+    monkeypatch.setattr(opencode_api, "OPENCODE_LOOKUP_TIMEOUT", default_lookup_timeout)
     fake.update(fail={})
     missing = inspect("ses_gone1")
     assert missing.current_session.name_status == "not_found"

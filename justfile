@@ -25,7 +25,7 @@ typecheck:
 
 # Run hermetic tests; real-agent and unrestricted signal gates are explicit
 test:
-    uv run pytest -m "not requires_real_cli and not requires_process_group_signals"
+    uv run pytest -n auto -m "not requires_real_cli and not requires_process_group_signals"
 
 # Run host-managed real-agent tests after identity, auth, state, and network preflights
 test-live:
