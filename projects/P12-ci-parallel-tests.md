@@ -39,5 +39,6 @@ and repeated green runs.
 - [x] [P12-T06] Refresh the runtime comments in `ci.yml` and `clone-cost.yml`
 - [x] [P12-TS01] PR CI: `ci.yml` ≤2 minutes
       PR #90 run on dff6729: slowest job 82s (macOS compat), ubuntu tests 69s, conformance 31s. Clone-cost 182s → 167s on 43c6260 (setup ~85s: file writes 6s, objects+commit 31s, submodule add 48s; measured fork 50–67s), so ≤2 minutes is not reachable for clone-cost without changing the measurement.
-- [ ] [P12-TS02] Stability: 5 consecutive green `ci.yml` runs on the PR head
+- [x] [P12-TS02] Stability: 5 consecutive green `ci.yml` runs on the PR head
+      Green on dff6729, 43c6260, d9f4d77, and 4 attempts of run 50591778727 on 9cbb302 (slowest job 71–93s, ubuntu tests 65–80s, conformance 24–32s).
 - [ ] [P12-T07] Close P12 after PR #90 merges
