@@ -1839,6 +1839,7 @@ def test_a_signal_while_the_output_mode_resolves_is_deferred_until_it_is_publish
     Source: R7.8; REQ-22; P02 A12 gate-6 round 4
     """
     import signal
+    import threading
 
     from agent_fork import config as config_module
     from agent_fork.cli import main
@@ -1861,7 +1862,9 @@ def test_a_signal_while_the_output_mode_resolves_is_deferred_until_it_is_publish
         def output(self):
             # `output_kind = ... or config.output` has run; the assignment to
             # `args._resolved_machine` has not. This is the window.
-            os.kill(os.getpid(), signal.SIGINT)
+            # Aim at this (the main) thread: the mask is per-thread, and a process-wide
+            # kill could land on a runner thread (pytest-xdist's execnet) instead.
+            signal.pthread_kill(threading.get_ident(), signal.SIGINT)
             return self._resolved.output
 
     def signalling(*args, **kwargs):

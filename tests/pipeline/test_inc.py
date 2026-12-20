@@ -5,6 +5,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, cast
 
@@ -618,7 +619,9 @@ def test_a_signal_during_the_spawn_is_deferred_until_the_hook_is_registered(
     def fake_popen(*args, **kwargs):
         # The kernel has spawned the hook and this call is about to return —
         # the name in `run_setup_hook()` is not bound yet. This is the window.
-        os.kill(os.getpid(), signal.SIGTERM)
+        # Aim at this (the main) thread: the mask is per-thread, and a process-wide
+        # kill could land on a runner thread (pytest-xdist's execnet) instead.
+        signal.pthread_kill(threading.get_ident(), signal.SIGTERM)
         observed["mask"] = signal.pthread_sigmask(signal.SIG_BLOCK, set())
         observed["registered_during_spawn"] = getattr(include._ACTIVE, "group", None)
         return spawned
